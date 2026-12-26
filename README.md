@@ -4,14 +4,16 @@ Extract latin-macronizer.zip into your vault's .obsidian/plugins folder. Restart
 
 In editing mode, select a passage or leave the selection empty for the **whole note**. Open the command palette and search for Latin Macronizer.
 
-- **Add or adjust macrons** opens a preview. Hover over amber words for possible readings. Click any underlined vowel to change it, including in unknown words. Apply commits one edit. Cancel or Escape discards it.
+- **Add or adjust macrons** opens a preview. Hover over amber vowels for possible readings. Click any underlined vowel to change it, including in unknown words. Apply commits one edit. Cancel or Escape discards it.
 - **Remove macrons** removes macrons immediately. Undo restores the original.
 
 Try “Mala amo.” The preview shows “Mala amō.” Click the first a to get “Māla amō.”
 
-The offline dictionary preserves spelling and case, merges i/j and u/v for lookup and tries -que, -ve and -ne for unknown words. Ambiguous words keep their original spelling. There is no contextual analysis. Select Latin passages in mixed-language notes.
+The offline dictionary preserves spelling and case, merges i/j and u/v for lookup and tries -que, -ve and -ne for unknown words. The preview adds shared macrons and preserves your input on ambiguous vowels. There is no contextual analysis. Select Latin passages in mixed-language notes.
 
 The preview displays Markdown source. Common frontmatter, fenced and inline code, wiki links, link destinations, tags, HTML tags, comments, URLs and dollar math are skipped using pattern matching. Nested syntax, indented code, custom extensions and unusual markup can be misread. Review before applying. Automatic lookup requires a complete word.
+
+For example, **divina** becomes **dīvīna**. Both readings agree on the two long i’s. Only the final **a** is amber. Click it to choose **dīvīnā**.
 
 ## Development
 

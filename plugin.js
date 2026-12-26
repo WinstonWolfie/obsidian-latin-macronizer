@@ -10,7 +10,7 @@ function readings(word) {
             forms.set(line.slice(0, i), line.slice(i + 1));
         }
     }
-    word = word.normalize();
+    word = word.normalize().replace(/[āēīōūȳ]/gi, c => toggle(c, true));
     const key = word.toLowerCase().replace(/[āēīōūȳvj]/g, c =>
         "aeiouyui"["āēīōūȳvj".indexOf(c)]);
     let masks = forms.get(key);
@@ -45,11 +45,18 @@ function transform(note, start, end, remove) {
         parts.push({text: note.slice(cursor, a)});
         const word = note.slice(a, b);
         const options = remove || word !== m[0] ? [] : readings(word);
-        parts.push({
-            text: remove ? word.replace(letters, c => toggle(c, true))
-                         : options.length === 1 ? options[0] : word,
-            options
-        });
+        const ambiguous = [];
+        let text = remove ? word.replace(letters, c => toggle(c, true)) : word;
+        if (options.length) {
+            const chars = word.normalize().split("");
+            for (let i = 0; i < chars.length; i++) {
+                const first = options[0][i];
+                if (options.some(option => option[i] !== first)) ambiguous.push(i);
+                else if (/[āēīōūȳ]/i.test(first)) chars[i] = first;
+            }
+            text = chars.join("");
+        }
+        parts.push({text, options, ambiguous});
         cursor = b;
     }
     parts.push({text: note.slice(cursor, end)});
@@ -66,9 +73,10 @@ class Review extends Modal {
     onOpen() {
         const el = this.contentEl;
         this.titleEl.setText("Review macrons");
-        const count = this.parts.filter(p => p.options?.length > 1).length;
+        const count = this.parts.reduce((n, p) => n + (p.ambiguous?.length || 0), 0);
         el.createEl("p", {text: this.scopeLabel + " · " + count +
-            " ambiguous. Hover over amber words for readings. Click a vowel to toggle its macron."});
+            (count === 1 ? " ambiguous vowel. " : " ambiguous vowels. ") +
+            "Hover over amber vowels for readings. Click a vowel to toggle its macron."});
         const preview = el.createDiv({cls: "lm-preview"});
         for (const part of this.parts) {
             if (!part.options) {
@@ -76,16 +84,17 @@ class Review extends Modal {
                 continue;
             }
             const span = preview.createSpan();
-            if (part.options.length > 1) {
-                span.addClass("lm-ambiguous");
-                span.title = part.options.join(" · ");
-            }
-            for (const c of part.text.match(/\p{L}\p{M}*|./gu)) {
+            for (const match of part.text.matchAll(/\p{L}\p{M}*|./gu)) {
+                const c = match[0];
                 if (toggle(c) === c) {
                     span.appendText(c);
                     continue;
                 }
                 const vowel = span.createEl("button", {text: c, cls: "lm-vowel"});
+                if (part.ambiguous.includes(match.index)) {
+                    vowel.addClass("lm-ambiguous");
+                    vowel.title = part.options.join(" · ");
+                }
                 vowel.onclick = () => {
                     vowel.textContent = toggle(vowel.textContent);
                     part.text = span.textContent;

@@ -1,7 +1,7 @@
 {
   "id": "latin-macronizer",
   "name": "Latin Macronizer",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "minAppVersion": "1.5.0",
   "description": "Review Latin vowel lengths offline or remove macrons in a selection or note.",
   "author": "WinstonWolfie",

@@ -7,7 +7,7 @@ const module = {}, commands = [], buttons = [];
 class Element {
     setText() {}
     appendText() {}
-    addClass() {}
+    addClass(name) { this.cls = name; }
     empty() {}
     createDiv() { return new Element(); }
     createSpan() { return new Element(); }
@@ -56,18 +56,24 @@ const plugin = new module.exports();
 plugin.app = {workspace: {on() {throw Error("Unexpected event registration");}}};
 plugin.onload();
 check(commands.length, 2);
-let note = "Mala amo.";
+check(result("divine DIVINA divinā Roma divinus"), "dīvīne DĪVĪNA dīvīnā Rōma dīvīnus");
+check(transform("Mala",0,4,false)[1].ambiguous.join(), "1,3");
+let note = "divina";
 const editor = {
     getValue: () => note, somethingSelected: () => false,
     offsetToPos: n => n, focus() {},
     replaceRange(text, a, b) { note = note.slice(0,a) + text + note.slice(b); }
 };
 commands[0].editorCallback(editor, {});
-check(note, "Mala amo.");
+check(note, "divina");
 buttons.find(b => b.text === "Apply").el.onclick();
-check(note, "Mala amō.");
+check(note, "dīvīna");
+const amber = buttons.filter(b => b.el.cls === "lm-ambiguous");
+check(amber.length, 1);
+check(amber[0].text, "a");
+check(amber[0].el.title, "dīvīna · dīvīnā");
 commands[1].editorCallback(editor, {});
-check(note, "Mala amo.");
+check(note, "divina");
 check(commands.some(c => "hotkeys" in c), false);
 """)
 print("Plugin tests passed")
