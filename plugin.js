@@ -1,21 +1,35 @@
-const {Plugin, Modal, Notice} = require("obsidian");
+const {Plugin, Modal, Notice, Platform} = require("obsidian");
 const data = /*DICTIONARY*/;
-let forms;
+// Keep only row offsets in memory. The build sorts keys for binary search.
+let offsets;
+function lookup(key) {
+    if (!offsets) {
+        let rows = 1;
+        for (let i = 0; i < data.length; i++) if (data.charCodeAt(i) === 10) rows++;
+        offsets = new Uint32Array(rows + 1);
+        let row = 1;
+        for (let i = 0; i < data.length; i++)
+            if (data.charCodeAt(i) === 10) offsets[row++] = i + 1;
+        offsets[row] = data.length + 1;
+    }
+    let lo = 0, hi = offsets.length - 1;
+    while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        const start = offsets[mid], end = data.indexOf(" ", start);
+        const word = data.slice(start, end);
+        if (key === word) return data.slice(end + 1, offsets[mid + 1] - 1);
+        if (key < word) hi = mid;
+        else lo = mid + 1;
+    }
+}
 
 function readings(word) {
-    if (!forms) {
-        forms = new Map();
-        for (const line of data.split("\n")) {
-            const i = line.indexOf(" ");
-            forms.set(line.slice(0, i), line.slice(i + 1));
-        }
-    }
     word = word.normalize().replace(/[āēīōūȳ]/gi, c => toggle(c, true));
     const key = word.toLowerCase().replace(/[āēīōūȳvj]/g, c =>
         "aeiouyui"["āēīōūȳvj".indexOf(c)]);
-    let masks = forms.get(key);
+    let masks = lookup(key);
     if (!masks && /(?:que|ve|ne)$/i.test(word))
-        masks = forms.get(key.slice(0, key.endsWith("que") ? -3 : -2));
+        masks = lookup(key.slice(0, key.endsWith("que") ? -3 : -2));
     if (!masks) return [];
     return [...new Set(masks.split(",").map(mask =>
         word.replace(/[aeiouy]/gi, (c, i) =>
@@ -31,12 +45,15 @@ function toggle(c, remove = false) {
 
 const letters = /\p{L}\p{M}*/gu;
 // Scan the entire note so selections inside protected regions stay protected.
-const tokens = /(?<![\s\S])---[ \t]*\r?\n[\s\S]*?^(?:---|\.\.\.)[ \t]*\r?$|^ {0,3}(```+|~~~+)[^\n]*\n[\s\S]*?(?:^ {0,3}\1[`~]*[ \t]*\r?$|(?![\s\S]))|(`+)[\s\S]*?\2|%%[\s\S]*?%%|<!--[\s\S]*?-->|<(script|style|pre|code)\b[^>]*>[\s\S]*?<\/\3\s*>|<(?:[^>"']|"[^"]*"|'[^']*')*>|\$\$[\s\S]*?\$\$|\$[^$\n]+\$|!?\[\[[^\]]*\]\]|!\[[^\]\n]*\]|\]\((?:[^()\n]|\([^()\n]*\))*\)|^ {0,3}\[[^\]\n]+\]:.*$|\]\[[^\]\n]*\]|(?:https?:\/\/|www\.)[^\s<>]+|[\w.+-]+@[\w.-]+|(?:#|\^)[\p{L}\p{M}\d_/-]+|&(?:#\w+|\w+);|(?<word>\p{L}[\p{L}\p{M}\d]*)/gimu;
+const frontmatter = /^---[ \t]*\r?\n(?:[^\n]*\n)*?(?:---|\.\.\.)[ \t]*(?=\r?\n|$)/;
+const tokens = /^ {0,3}(```+|~~~+)[^\n]*\n[\s\S]*?(?:^ {0,3}\1[`~]*[ \t]*\r?$|(?![\s\S]))|(`+)[\s\S]*?\2|%%[\s\S]*?%%|<!--[\s\S]*?-->|<(script|style|pre|code)\b[^>]*>[\s\S]*?<\/\3\s*>|<(?:[^>"']|"[^"]*"|'[^']*')*>|\$\$[\s\S]*?\$\$|\$[^$\n]+\$|!?\[\[[^\]]*\]\]|!\[[^\]\n]*\]|\]\((?:[^()\n]|\([^()\n]*\))*\)|^ {0,3}\[[^\]\n]+\]:.*$|\]\[[^\]\n]*\]|(?:https?:\/\/|www\.)[^\s<>]+|[\w.+-]+@[\w.-]+|(?:#|\^)[\p{L}\p{M}\d_/-]+|&(?:#\w+|\w+);|(?<word>\p{L}[\p{L}\p{M}\d]*)/gimu;
 
 function transform(note, start, end, remove) {
     const parts = [];
     let cursor = start;
-    for (const m of note.matchAll(tokens)) {
+    const scan = new RegExp(tokens);
+    scan.lastIndex = frontmatter.exec(note)?.[0].length || 0;
+    for (const m of note.matchAll(scan)) {
         if (m.index >= end) break;
         if (!m.groups.word) continue;
         const a = Math.max(start, m.index);
@@ -74,6 +91,19 @@ class Review extends Modal {
         const el = this.contentEl;
         this.titleEl.setText("Review macrons");
         const count = this.parts.reduce((n, p) => n + (p.ambiguous?.length || 0), 0);
+        if (Platform.isMobile) {
+            this.mobileReview(el, count);
+        } else {
+            this.desktopReview(el, count);
+        }
+        const actions = el.createDiv({cls: "modal-button-container"});
+        actions.createEl("button", {text: "Cancel"}).onclick = () => this.close();
+        actions.createEl("button", {text: "Apply", cls: "mod-cta"}).onclick = () => {
+            this.close();
+            this.apply();
+        };
+    }
+    desktopReview(el, count) {
         el.createEl("p", {text: this.scopeLabel + " · " + count +
             (count === 1 ? " ambiguous vowel. " : " ambiguous vowels. ") +
             "Hover over amber vowels for readings. Click a vowel to toggle its macron."});
@@ -101,12 +131,95 @@ class Review extends Modal {
                 };
             }
         }
-        const actions = el.createDiv({cls: "modal-button-container"});
-        actions.createEl("button", {text: "Cancel"}).onclick = () => this.close();
-        actions.createEl("button", {text: "Apply", cls: "mod-cta"}).onclick = () => {
-            this.close();
-            this.apply();
+    }
+    mobileReview(el, count) {
+        el.addClass("lm-mobile");
+        el.createDiv({cls: "lm-summary", text: this.scopeLabel + " · " + count +
+            (count === 1 ? " ambiguous vowel" : " ambiguous vowels")});
+        const preview = el.createDiv({cls: "lm-preview"});
+        const panel = el.createDiv({cls: "lm-panel"});
+        const hint = "Tap a word to adjust vowels or choose a reading.";
+        let active;
+        function renderWord(part, word) {
+            word.empty();
+            let start = 0;
+            for (const i of part.ambiguous) {
+                word.appendText(part.text.slice(start, i));
+                word.createSpan({text: part.text[i], cls: "lm-ambiguous"});
+                start = i + 1;
+            }
+            word.appendText(part.text.slice(start));
+        }
+        function select(part, word) {
+            active?.removeClass("lm-current");
+            active = word;
+            word.addClass("lm-current");
+            panel.empty();
+            panel.scrollTop = 0;
+            const controls = panel.createDiv({cls: "lm-letters"});
+            const alternatives = panel.createDiv({cls: "lm-readings"});
+            const refresh = () => {
+                renderWord(part, word);
+                controls.empty();
+                for (const m of part.text.matchAll(/\p{L}\p{M}*|./gu)) {
+                    const c = m[0];
+                    const amber = part.ambiguous.includes(m.index);
+                    if (toggle(c) === c) {
+                        controls.appendText(c);
+                        continue;
+                    }
+                    const button = controls.createEl("button", {text: c});
+                    if (amber) button.addClass("lm-ambiguous");
+                    button.onclick = () => {
+                        part.text = part.text.slice(0, m.index) + toggle(c) +
+                            part.text.slice(m.index + c.length);
+                        refresh();
+                    };
+                }
+            };
+            refresh();
+            if (part.options.length > 1) {
+                for (const text of part.options) {
+                    alternatives.createEl("button", {text}).onclick = () => {
+                        part.text = text;
+                        refresh();
+                    };
+                }
+            }
+            word.scrollIntoView({block: "nearest"});
+        }
+        // Render at most 100 words at a time. Edits live in parts across pages.
+        const size = 200;
+        const pages = Math.max(1, Math.ceil((this.parts.length - 1) / size));
+        let page = 0;
+        const nav = pages > 1 ? el.createDiv({cls: "lm-pages"}) : null;
+        const show = () => {
+            preview.empty();
+            panel.setText(hint);
+            active = null;
+            const end = page === pages - 1 ? this.parts.length : (page + 1) * size;
+            for (const part of this.parts.slice(page * size, end)) {
+                if (!part.options || !/[aeiouyāēīōūȳ]/i.test(part.text.normalize("NFD"))) {
+                    preview.appendText(part.text);
+                    continue;
+                }
+                const word = preview.createEl("button", {cls: "lm-word"});
+                renderWord(part, word);
+                word.onclick = () => select(part, word);
+            }
+            preview.scrollTop = 0;
+            if (nav) {
+                nav.empty();
+                const prev = nav.createEl("button", {text: "Previous"});
+                nav.createSpan({text: (page + 1) + " / " + pages});
+                const next = nav.createEl("button", {text: "Next"});
+                prev.disabled = page === 0;
+                next.disabled = page === pages - 1;
+                prev.onclick = () => { page--; show(); };
+                next.onclick = () => { page++; show(); };
+            }
         };
+        show();
     }
     onClose() { this.contentEl.empty(); }
 }

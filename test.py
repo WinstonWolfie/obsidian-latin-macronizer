@@ -29,7 +29,7 @@ class MockModal {
     }
     close() { this.onClose(); }
 }
-const require = () => ({Plugin:class { registerEvent() {} addCommand(c) { commands.push(c); } }, Modal: MockModal});
+const require = () => ({Plugin:class { registerEvent() {} addCommand(c) { commands.push(c); } }, Platform: {isMobile: false}, Modal: MockModal});
 """)
 ctx.eval(Path("main.js").read_text(encoding="utf8"))
 ctx.eval(r"""
@@ -40,6 +40,12 @@ function result(s, remove=false, start=0, end=s.length) {
     return transform(s,start,end,remove).map(p=>p.text).join("");
 }
 check(result("Mala amo. AMO, Amīcus! xyzzy"), "Mala amō. AMŌ, Amīcus! xyzzy");
+check(result("---\n---\namo\n---\namo"), "---\n---\namō\n---\namō");
+check(result("amo\n---\namo"), "amō\n---\namō");
+for (const row of data.split("\n")) {
+    const [word, mask] = row.split(" ");
+    check(lookup(word), mask);
+}
 check(readings("Roma").includes("Rōmā"), true);
 check(result("ĀĒĪŌŪȲ āēīōūȳ Vj",true),"AEIOUY aeiouy Vj");
 check(result("a\u0304 ē\u0301 ǖ α\u0304",true),"a é ü α\u0304");
